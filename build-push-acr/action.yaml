@@ -64,6 +64,12 @@ inputs:
   use-qemu:
     type: boolean
     default: false
+  push:
+    required: false
+    default: "true"
+    description: |
+      Set to "false" to build without pushing (a build check on a pull
+      request). Registry login is skipped too, so no credential is needed.
 
 outputs:
   tags:
@@ -75,7 +81,7 @@ runs:
   steps:
     - id: auth-acr-oidc
       name: Authenticate with ACR (workload identity)
-      if: ${{ inputs.azure-client-id != '' }}
+      if: ${{ inputs.push == 'true' && inputs.azure-client-id != '' }}
       uses: azure/login@v2
       with:
         client-id: ${{ inputs.azure-client-id }}
@@ -84,7 +90,7 @@ runs:
 
     - id: auth-acr-oidc-docker
       name: Hand the ACR token to Docker
-      if: ${{ inputs.azure-client-id != '' }}
+      if: ${{ inputs.push == 'true' && inputs.azure-client-id != '' }}
       shell: bash
       env:
         LOGIN_SERVER: ${{ inputs.acr-login-server }}
@@ -95,7 +101,7 @@ runs:
 
     - id: auth-acr
       name: Authenticate with ACR (static credential)
-      if: ${{ inputs.azure-client-id == '' }}
+      if: ${{ inputs.push == 'true' && inputs.azure-client-id == '' }}
       uses: azure/docker-login@v2
       with:
         login-server: ${{ inputs.acr-login-server }}
@@ -104,6 +110,7 @@ runs:
 
     - id: auth-ghcr
       name: Authorize Docker to ghcr.io
+      if: ${{ inputs.push == 'true' }}
       uses: docker/login-action@v1
       with:
         registry: ghcr.io
@@ -136,7 +143,7 @@ runs:
       uses: docker/build-push-action@v6
       with:
         context: ${{ inputs.context }}
-        push: true
+        push: ${{ inputs.push == 'true' }}
         build-args: ${{ inputs.build-args }}
         secrets: ${{ inputs.build-secrets }}
         tags: "${{ steps.list.outputs.tags }}"

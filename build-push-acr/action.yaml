@@ -17,11 +17,24 @@ inputs:
     default: "dronetag.azurecr.io"
     description: ACR login server (defaults to `dronetag.azurecr.io`)
   acr-username:
-    required: true
-    description: Username for ACR authentication
+    required: false
+    description: Username for ACR authentication. Not needed with azure-client-id.
   acr-password:
-    required: true
-    description: Password for ACR authentication
+    required: false
+    description: Password for ACR authentication. Not needed with azure-client-id.
+  azure-client-id:
+    required: false
+    description: |
+      Client id of the identity allowed to push. When set, the action logs in
+      with the workflow's own OIDC token and the username/password above are
+      ignored, so no registry credential is stored anywhere. The calling
+      workflow must grant `permissions: id-token: write`.
+  azure-tenant-id:
+    required: false
+    description: Entra tenant of azure-client-id.
+  azure-subscription-id:
+    required: false
+    description: Subscription the registry lives in.
   github-token:
     required: true
     description: GitHub token
@@ -60,8 +73,29 @@ outputs:
 runs:
   using: "composite"
   steps:
+    - id: auth-acr-oidc
+      name: Authenticate with ACR (workload identity)
+      if: ${{ inputs.azure-client-id != '' }}
+      uses: azure/login@v2
+      with:
+        client-id: ${{ inputs.azure-client-id }}
+        tenant-id: ${{ inputs.azure-tenant-id }}
+        subscription-id: ${{ inputs.azure-subscription-id }}
+
+    - id: auth-acr-oidc-docker
+      name: Hand the ACR token to Docker
+      if: ${{ inputs.azure-client-id != '' }}
+      shell: bash
+      env:
+        LOGIN_SERVER: ${{ inputs.acr-login-server }}
+      run: |
+        set -euo pipefail
+        # az acr login takes the registry name, not the login server.
+        az acr login --name "${LOGIN_SERVER%%.*}"
+
     - id: auth-acr
-      name: Authenticate with ACR
+      name: Authenticate with ACR (static credential)
+      if: ${{ inputs.azure-client-id == '' }}
       uses: azure/docker-login@v2
       with:
         login-server: ${{ inputs.acr-login-server }}
